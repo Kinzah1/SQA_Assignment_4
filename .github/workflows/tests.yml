@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -36,6 +41,12 @@ jobs:
         run: |
           pytest -v --html=reports/report.html --self-contained-html
 
+      - name: Add commit information
+        if: always()
+        run: |
+          echo "<h2>Tested Commit: ${GITHUB_SHA}</h2>" > reports/index.html
+          echo "<p><a href='report.html'>View Test Report</a></p>" >> reports/index.html
+
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -43,3 +54,28 @@ jobs:
           name: SauceDemo-Test-Report
           path: reports/
           if-no-files-found: warn
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.test.result == 'success'
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Download report
+        uses: actions/download-artifact@v4
+        with:
+          name: SauceDemo-Test-Report
+          path: reports
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: reports
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
