@@ -77,10 +77,11 @@ def fill_customer_details(driver):
 
 
 # TC01: Valid login
+
 def test_TC01_valid_login(driver):
     login(driver)
     assert wait_for(
-        driver, (By.CLASS_NAME, "inventory_list")
+        driver, (By.CLASS_NAME, "wrong_inventory_list")
     ).is_displayed()
 
 
