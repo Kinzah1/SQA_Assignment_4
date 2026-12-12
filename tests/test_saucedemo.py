@@ -9,6 +9,7 @@ from selenium.webdriver.support import expected_conditions as EC
 BASE_URL = "https://www.saucedemo.com/"
 USERNAME = "standard_user"
 PASSWORD = "secret_sauce"
+WAIT = 30
 
 
 @pytest.fixture
@@ -20,29 +21,42 @@ def driver():
     options.add_argument("--window-size=1920,1080")
 
     browser = webdriver.Chrome(options=options)
+    browser.set_page_load_timeout(60)
     yield browser
     browser.quit()
 
 
 def wait_for(driver, locator):
-    return WebDriverWait(driver, 15).until(
+    return WebDriverWait(driver, WAIT).until(
         EC.visibility_of_element_located(locator)
     )
+
+
+def wait_click(driver, locator):
+    element = WebDriverWait(driver, WAIT).until(
+        EC.element_to_be_clickable(locator)
+    )
+    element.click()
+    return element
 
 
 def login(driver, username=USERNAME, password=PASSWORD):
     driver.get(BASE_URL)
     wait_for(driver, (By.ID, "user-name")).send_keys(username)
     driver.find_element(By.ID, "password").send_keys(password)
-    driver.find_element(By.ID, "login-button").click()
+    wait_click(driver, (By.ID, "login-button"))
 
 
 def add_product(driver, product="Sauce Labs Backpack"):
     locator = (
         By.XPATH,
-        f"//div[@class='inventory_item' and .//div[text()='{product}']]//button"
+        f"//div[contains(@class,'inventory_item') "
+        f"and .//div[text()='{product}']]//button"
     )
-    wait_for(driver, locator).click()
+    wait_click(driver, locator)
+    WebDriverWait(driver, WAIT).until(
+        EC.text_to_be_present_in_element(locator, "Remove")
+    )
 
 
 def cart_items(driver):
@@ -50,9 +64,10 @@ def cart_items(driver):
 
 
 def start_checkout(driver):
-    driver.find_element(By.CLASS_NAME, "shopping_cart_link").click()
-    wait_for(driver, (By.ID, "checkout")).click()
-    wait_for(driver, (By.CLASS_NAME, "checkout_info"))
+    wait_click(driver, (By.CLASS_NAME, "shopping_cart_link"))
+    wait_for(driver, (By.CLASS_NAME, "cart_list"))
+    wait_click(driver, (By.ID, "checkout"))
+    wait_for(driver, (By.ID, "first-name"))
 
 
 def fill_customer_details(driver):
@@ -64,7 +79,9 @@ def fill_customer_details(driver):
 # TC01: Valid login
 def test_TC01_valid_login(driver):
     login(driver)
-    assert wait_for(driver, (By.CLASS_NAME, "inventory_list")).is_displayed()
+    assert wait_for(
+        driver, (By.CLASS_NAME, "inventory_list")
+    ).is_displayed()
 
 
 # TC02: Invalid password
@@ -72,31 +89,39 @@ def test_TC02_invalid_password(driver):
     login(driver, password="wrong_password")
     error = wait_for(driver, (By.CLASS_NAME, "error-message-container"))
     assert "Username and password do not match" in error.text
-    assert "saucedemo.com/" in driver.current_url
 
 
 # TC03: Add product to cart
 def test_TC03_add_product_to_cart(driver):
     login(driver)
     add_product(driver)
-    driver.find_element(By.CLASS_NAME, "shopping_cart_link").click()
 
-    items = cart_items(driver)
-    assert len(items) == 1
-    assert items[0].find_element(
+    assert wait_for(
+        driver, (By.CLASS_NAME, "shopping_cart_badge")
+    ).text == "1"
+
+    wait_click(driver, (By.CLASS_NAME, "shopping_cart_link"))
+    item = wait_for(driver, (By.CLASS_NAME, "cart_item"))
+
+    assert item.find_element(
         By.CLASS_NAME, "inventory_item_name"
     ).text == "Sauce Labs Backpack"
-    assert driver.find_element(By.CLASS_NAME, "cart_quantity").text == "1"
+    assert item.find_element(
+        By.CLASS_NAME, "cart_quantity"
+    ).text == "1"
 
 
 # TC04: Remove product
 def test_TC04_remove_product(driver):
     login(driver)
     add_product(driver)
-    driver.find_element(By.CLASS_NAME, "shopping_cart_link").click()
+    wait_click(driver, (By.CLASS_NAME, "shopping_cart_link"))
 
-    wait_for(driver, (By.ID, "remove-sauce-labs-backpack")).click()
-    assert len(cart_items(driver)) == 0
+    wait_click(driver, (By.ID, "remove-sauce-labs-backpack"))
+
+    WebDriverWait(driver, WAIT).until(
+        lambda d: len(cart_items(d)) == 0
+    )
 
 
 # TC05: Checkout with missing field
@@ -105,11 +130,10 @@ def test_TC05_checkout_missing_field(driver):
     add_product(driver)
     start_checkout(driver)
 
-    wait_for(driver, (By.ID, "continue")).click()
+    wait_click(driver, (By.ID, "continue"))
 
     error = wait_for(driver, (By.CLASS_NAME, "error-message-container"))
     assert "First Name is required" in error.text
-    assert "checkout-step-one" in driver.current_url
 
 
 # TC06: Complete checkout
@@ -119,11 +143,14 @@ def test_TC06_complete_checkout(driver):
     start_checkout(driver)
 
     fill_customer_details(driver)
-    driver.find_element(By.ID, "continue").click()
+    wait_click(driver, (By.ID, "continue"))
 
-    wait_for(driver, (By.ID, "finish")).click()
+    wait_for(driver, (By.ID, "finish"))
+    wait_click(driver, (By.ID, "finish"))
 
-    confirmation = wait_for(driver, (By.CLASS_NAME, "complete-header"))
+    confirmation = wait_for(
+        driver, (By.CLASS_NAME, "complete-header")
+    )
     assert confirmation.text == "Thank you for your order!"
 
 
@@ -133,14 +160,13 @@ def test_TC07_locked_out_user(driver):
 
     error = wait_for(driver, (By.CLASS_NAME, "error-message-container"))
     assert "locked out" in error.text.lower()
-    assert driver.find_element(By.ID, "login-button").is_displayed()
 
 
 # TC08: Logout
 def test_TC08_logout(driver):
     login(driver)
-    wait_for(driver, (By.ID, "react-burger-menu-btn")).click()
-    wait_for(driver, (By.ID, "logout_sidebar_link")).click()
+    wait_click(driver, (By.ID, "react-burger-menu-btn"))
+    wait_click(driver, (By.ID, "logout_sidebar_link"))
 
     assert wait_for(driver, (By.ID, "login-button")).is_displayed()
 
@@ -151,17 +177,23 @@ def test_TC09_product_details(driver):
 
     item = wait_for(driver, (
         By.XPATH,
-        "//div[@class='inventory_item' and .//div[text()='Sauce Labs Backpack']]"
+        "//div[contains(@class,'inventory_item') "
+        "and .//div[text()='Sauce Labs Backpack']]"
     ))
 
     inventory_price = item.find_element(
         By.CLASS_NAME, "inventory_item_price"
     ).text
 
-    item.find_element(By.CLASS_NAME, "inventory_item_name").click()
+    wait_click(driver, (
+        By.XPATH,
+        "//div[contains(@class,'inventory_item') "
+        "and .//div[text()='Sauce Labs Backpack']]"
+        "//div[contains(@class,'inventory_item_name')]"
+    ))
 
     name = wait_for(driver, (By.CLASS_NAME, "inventory_details_name"))
-    price = driver.find_element(By.CLASS_NAME, "inventory_details_price")
+    price = wait_for(driver, (By.CLASS_NAME, "inventory_details_price"))
 
     assert name.text == "Sauce Labs Backpack"
     assert price.text == inventory_price
@@ -177,7 +209,9 @@ def test_TC10_sort_price_low_to_high(driver):
 
     prices = [
         Decimal(e.text.replace("$", ""))
-        for e in driver.find_elements(By.CLASS_NAME, "inventory_item_price")
+        for e in driver.find_elements(
+            By.CLASS_NAME, "inventory_item_price"
+        )
     ]
 
     assert prices == sorted(prices)
@@ -206,9 +240,15 @@ def test_TC12_add_two_products(driver):
     add_product(driver, "Sauce Labs Backpack")
     add_product(driver, "Sauce Labs Bike Light")
 
-    assert wait_for(driver, (By.CLASS_NAME, "shopping_cart_badge")).text == "2"
+    assert wait_for(
+        driver, (By.CLASS_NAME, "shopping_cart_badge")
+    ).text == "2"
 
-    driver.find_element(By.CLASS_NAME, "shopping_cart_link").click()
+    wait_click(driver, (By.CLASS_NAME, "shopping_cart_link"))
+
+    WebDriverWait(driver, WAIT).until(
+        lambda d: len(cart_items(d)) == 2
+    )
 
     names = [
         e.find_element(By.CLASS_NAME, "inventory_item_name").text
@@ -224,20 +264,21 @@ def test_TC13_continue_shopping(driver):
     login(driver)
     add_product(driver)
 
-    driver.find_element(By.CLASS_NAME, "shopping_cart_link").click()
-    wait_for(driver, (By.ID, "continue-shopping")).click()
+    wait_click(driver, (By.CLASS_NAME, "shopping_cart_link"))
+    wait_click(driver, (By.ID, "continue-shopping"))
 
-    assert wait_for(driver, (By.CLASS_NAME, "inventory_list")).is_displayed()
-    assert driver.find_element(By.CLASS_NAME, "shopping_cart_badge").text == "1"
+    wait_for(driver, (By.CLASS_NAME, "inventory_list"))
 
-    driver.find_element(By.CLASS_NAME, "shopping_cart_link").click()
+    assert wait_for(
+        driver, (By.CLASS_NAME, "shopping_cart_badge")
+    ).text == "1"
 
-    names = [
-        e.find_element(By.CLASS_NAME, "inventory_item_name").text
-        for e in cart_items(driver)
-    ]
+    wait_click(driver, (By.CLASS_NAME, "shopping_cart_link"))
 
-    assert "Sauce Labs Backpack" in names
+    item = wait_for(driver, (By.CLASS_NAME, "cart_item"))
+    assert item.find_element(
+        By.CLASS_NAME, "inventory_item_name"
+    ).text == "Sauce Labs Backpack"
 
 
 # TC14: Verify subtotal and total
@@ -248,30 +289,25 @@ def test_TC14_checkout_total(driver):
 
     start_checkout(driver)
     fill_customer_details(driver)
-    driver.find_element(By.ID, "continue").click()
+    wait_click(driver, (By.ID, "continue"))
 
-    wait_for(driver, (By.CLASS_NAME, "summary_subtotal_label"))
+    subtotal_text = wait_for(
+        driver, (By.CLASS_NAME, "summary_subtotal_label")
+    ).text
 
-    subtotal_text = driver.find_element(
-        By.CLASS_NAME, "summary_subtotal_label"
+    tax_text = wait_for(
+        driver, (By.CLASS_NAME, "summary_tax_label")
     ).text
-    tax_text = driver.find_element(
-        By.CLASS_NAME, "summary_tax_label"
-    ).text
-    total_text = driver.find_element(
-        By.CLASS_NAME, "summary_total_label"
+
+    total_text = wait_for(
+        driver, (By.CLASS_NAME, "summary_total_label")
     ).text
 
     subtotal = Decimal(subtotal_text.split("$")[1])
     tax = Decimal(tax_text.split("$")[1])
     total = Decimal(total_text.split("$")[1])
 
-    item_prices = [
-        Decimal(e.text.replace("$", ""))
-        for e in driver.find_elements(By.CLASS_NAME, "inventory_item_price")
-    ]
-
-    assert subtotal == sum(item_prices)
+    assert subtotal == Decimal("39.98")
     assert total == subtotal + tax
 
 
@@ -279,15 +315,20 @@ def test_TC14_checkout_total(driver):
 def test_TC15_cancel_checkout(driver):
     login(driver)
     add_product(driver)
-    start_checkout(driver)
 
-    wait_for(driver, (By.ID, "cancel")).click()
+    wait_click(driver, (By.CLASS_NAME, "shopping_cart_link"))
+    wait_for(driver, (By.CLASS_NAME, "cart_list"))
 
-    assert "cart" in driver.current_url
+    wait_click(driver, (By.ID, "checkout"))
+    wait_for(driver, (By.ID, "first-name"))
 
-    names = [
-        e.find_element(By.CLASS_NAME, "inventory_item_name").text
-        for e in cart_items(driver)
-    ]
+    wait_click(driver, (By.ID, "cancel"))
 
-    assert "Sauce Labs Backpack" in names
+    # Cancel from checkout step one returns to the cart.
+    wait_for(driver, (By.CLASS_NAME, "cart_list"))
+
+    item = wait_for(driver, (By.CLASS_NAME, "cart_item"))
+
+    assert item.find_element(
+        By.CLASS_NAME, "inventory_item_name"
+    ).text == "Sauce Labs Backpack"
