@@ -100,3 +100,5 @@ https://github.com/Kinzah1/SQA_Assignment_4
 ## Conclusion
 
 This project demonstrates automated software testing and CI/CD enforcement using GitHub Actions. Deployment takes place only after successful testing, preventing failed builds from replacing the previously deployed test report.
+## Pull Request CI Validation
+Automated tests are also executed on pull requests targeting the main branch.
