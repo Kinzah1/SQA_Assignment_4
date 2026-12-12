@@ -112,16 +112,31 @@ def test_TC03_add_product_to_cart(driver):
 
 
 # TC04: Remove product
+
 def test_TC04_remove_product(driver):
     login(driver)
     add_product(driver)
+
     wait_click(driver, (By.CLASS_NAME, "shopping_cart_link"))
+
+    WebDriverWait(driver, WAIT).until(
+        lambda d: d.find_element(
+            By.ID, "remove-sauce-labs-backpack"
+        ).is_displayed()
+    )
 
     wait_click(driver, (By.ID, "remove-sauce-labs-backpack"))
 
     WebDriverWait(driver, WAIT).until(
-        lambda d: len(cart_items(d)) == 0
+        lambda d: len(d.find_elements(
+            By.CLASS_NAME, "cart_item"
+        )) == 0
     )
+
+    assert len(driver.find_elements(
+        By.CLASS_NAME, "cart_item"
+    )) == 0
+
 
 
 # TC05: Checkout with missing field
