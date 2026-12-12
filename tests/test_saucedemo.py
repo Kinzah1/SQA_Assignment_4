@@ -81,9 +81,8 @@ def fill_customer_details(driver):
 def test_TC01_valid_login(driver):
     login(driver)
     assert wait_for(
-        driver, (By.CLASS_NAME, "wrong_inventory_list")
+        driver, (By.CLASS_NAME, "inventory_list")
     ).is_displayed()
-
 
 # TC02: Invalid password
 def test_TC02_invalid_password(driver):
